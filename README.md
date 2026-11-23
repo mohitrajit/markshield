@@ -99,7 +99,7 @@ python agent.py
 # 5. Diagnostic SMTP test: verify credentials, send email, and attach test Excel
 python agent.py --test-email
 
-# 6. Execute mutation regression test suite (verifies 46 rule breakages)
+# 6. Execute mutation regression test suite (verifies 51 rule breakages)
 python test_mutations.py
 ```
 
@@ -133,7 +133,7 @@ Every reported issue includes the exact source line number, severity (`ERROR` or
 | **E040 - E043** | Tables | Malformed separator rows (`|---|`), mismatched column counts across rows, and missing blank line margins. |
 | **E050 - E058** | Links & Images | Missing local images, base64 bloat, missing alt text, empty URLs, unencoded spaces, vague text (`click here`), and broken internal anchors. |
 | **E060 - E068** | Source & Context | Source file consistency, legacy context lines (`**Doc ID:**`), and obsolete H1 header blocks. |
-| **E070 - E077** | Quality & Security | Hardcoded secrets/API keys (`E074`), raw HTML tags, escaped markdown backslashes, tabs, oversized chunks (>2500 chars), and final newline. |
+| **E070 - E079** | Quality & Security | Hardcoded secrets/API keys (`E074`), prompt injection / jailbreak detection (`E078`), malicious scripts / dangerous URIs / event handlers (`E079`), raw HTML tags, escaped markdown backslashes, tabs, oversized chunks (>2500 chars), and final newline. |
 | **E080 - E086** | Procedures & Video | Missing procedure goals/results, step sequences (`Step N - Title`), YouTube timestamp syntax, MM:SS to seconds arithmetic (`E083`), and video ID consistency. |
 | **E090 - E098** | Semantic Features | Troubleshooting triads (`Symptom`/`Cause`/`Fix`), FAQ syntax (`Q: ...?` / `A:`), Mermaid diagram syntax, diagram text descriptions (`E094`), callout labels (`E095`), and chapter index tables (`E098`). |
 | **E099** | Engine | Unhandled verifier parser exceptions. |
@@ -147,17 +147,24 @@ Every reported issue includes the exact source line number, severity (`ERROR` or
 ### Autonomous Self-Healing Engine (`fixer.py`)
 Before routing, MarkShield applies an autonomous, deterministic repair pass across 14 distinct error patterns (`UC-FIX-01` through `UC-FIX-14`):
 - **FAQ Auto-Healing**: Re-formats imperative code query headings (`### Retrieve ...` $\to$ `### Q: How do I retrieve ...?`), enforces `Q: ` / `?` structure, and automatically injects canonical lead-in lines (`**A:** The comparison is summarized in the table below:` or `**A:** Use the following query:`) for table and code answers.
-- **Legacy Section Pruning**: Removes deprecated sections (`## Version history`, `## Key takeaways`) per `rules.yaml` (`E068`).
+- **Legacy Section Pruning**: Removes deprecated sections (`## Key takeaways`) per `rules.yaml` (`E068`). Note: `## Version History` is preserved for historical reference per user requirement.
+- **Step Heading & Video Link Healing**: Auto-normalizes step headings with double-space separators (`Step 2  Title` $\to$ `Step 2 - Title`) and video timestamp links missing hyphens or `&t=` tags.
 - **Formatting Normalization**: Injects missing blank lines around headings, code fences, and tables; adds language tags (`text`) to untagged fences; strips UTF-8 BOMs; and auto-quotes special YAML strings.
+
+### Security Threat Detection & Isolated Alerts (E078 & E079)
+- **Prompt Injection & Jailbreak Defense (`E078`)**: Detects and halts instruction overrides, DAN personas, system prompt leakage attacks, and special LLM delimiter tokens (`<|im_start|>`, `[INST]`, `<<SYS>>`).
+- **Malicious Script & Executable Vector Defense (`E079`)**: Prohibits raw `<script>` tags, dangerous URI schemes (`javascript:`, `vbscript:`, `data:text/html`), active HTML event handlers (`onerror=`, `onload=`, `onclick=`), and unauthorized embedding tags (`<iframe>`, `<object>`, `<embed>`).
+- **Isolated Email Security Alerts**: Whenever security violations occur, notification emails prominently feature a dedicated **Security Alert** callout box, plain-text alert block, and `[MarkShield 🚨 SECURITY ALERT]` subject tagging, isolating the detected vectors. Security violations are strictly marked `USER FIX REQUIRED` (never auto-fixed).
 
 ### Multi-Tab Excel Workbook (`openpyxl`)
 Every batch run generates a formatted `.xlsx` workbook in `reports/` and attaches it to the notification email:
-- **`Summary` Tab**: Executive dashboard with document names, color-coded post-fix status badges, pre-fix audit status (`Original Status (Pre-Fix)` listing initial failure rules and error counts), error/warning/fixed tallies, action category (`ALL CLEAR` vs `USER ACTION REQUIRED`), pointers to document sheet tabs, and human-readable timestamps (`YYYY-MM-DD HH:MM:SS`).
+- **`Summary` Tab**: Executive dashboard with document names, color-coded post-fix status badges, pre-fix audit status (`Original Status (Pre-Fix)` formatted concisely as `FAILED (N errors)`), error/warning/fixed tallies, action category (`ALL CLEAR` vs `USER ACTION REQUIRED`), pointers to document sheet tabs, and human-readable timestamps (`YYYY-MM-DD HH:MM:SS`).
 - **Dedicated Document Tabs**: Each processed document receives an isolated worksheet tab named safely via `_safe_sheet_title()` (clamped to 31 chars, illegal characters sanitized, duplicate stems resolved). Features an **Issue Resolution** classification column clearly distinguishing `AGENT FIXED` (resolved automatically) from `USER FIX REQUIRED` (needs author intervention), with line numbers, error codes, and descriptions.
 
-### Clean HTML Email Dashboard & Single Zip Archive
-- **Lightweight Email Body**: Displays executive metrics cards, summary tables, and clear status callouts without cluttering email clients.
-- **Single Zip Archive Packaging**: When `ATTACH_MD_FILES=true`, all auto-repaired and processed markdown files are bundled into a single archive (`Markdown_Files_<timestamp>.zip`). The email contains strictly **two attachments**: the `.xlsx` audit report and the `.zip` archive, avoiding individual attachment flood and eliminating nested directory duplicates.
+### Clean HTML Email Dashboard & Selective Zip Archive
+- **Lightweight Email Body**: Displays executive metrics cards, summary tables, isolated security alert callouts, and clear status callouts without cluttering email clients.
+- **Selective Zip Archive Packaging**: When `ATTACH_MD_FILES=true`, archives are generated selectively: clean batches with 0 errors attach only the `.xlsx` report. Only documents requiring author updates or containing auto-repairs are packaged into `Markdown_Files_<timestamp>.zip`.
+- **Agent Fix Lifecycle & Author Review**: Documents requiring agent repairs are quarantined to `failed/` and packaged in the zip archive for author review. Upon review and re-submission, files pass 100% cleanly without triggering repeat auto-repairs.
 
 ### Enterprise Email Architecture: Modern Microsoft Graph API & Legacy SMTP
 
@@ -236,13 +243,13 @@ REPORTS=reports
 
 ### Mutation Testing (`test_mutations.py`)
 Rather than relying on basic happy-path assertions, the verification suite uses **Mutation Testing**:
-- It loads `RAG-SAMPLE-MASTER-TEMPLATE.md` and programmatically introduces 46 deliberate syntactic, structural, and metadata defects.
+- It loads `RAG-SAMPLE-MASTER-TEMPLATE.md` and programmatically introduces 51 deliberate syntactic, structural, metadata, and security defects (including prompt injections, DAN mode, raw script tags, javascript URIs, and event handlers).
 - It verifies that the verifier catches **every single defect** with the exact expected error code and line number.
 
 Run the test suite anytime code or rules are modified:
 ```powershell
 python test_mutations.py
-# Expected output: 46 mutations, 0 problems [VERDICT: PASS]
+# Expected output: 51 mutations, 0 problems [VERDICT: PASS]
 ```
 
 ---
@@ -305,6 +312,18 @@ python docs/generate_all.py
 ---
 
 ## 11. Project Changelog
+
+### [2.3.0] - 2026-11-23
+- **Prompt Injection & Jailbreak Defense (`E078`):** Added deterministic regex detection across all lines (including within code fences) to catch instruction overrides, DAN personas, system prompt leakage attacks, and special tokens (`<|im_start|>`, `[INST]`, `<<SYS>>`).
+- **Malicious Executable Script Defense (`E079`):** Added detection for raw `<script>` tags, dangerous URI schemes (`javascript:`, `vbscript:`, `data:text/html`), active HTML event handlers (`onerror=`, `onload=`, `onclick=`), and unauthorized embedding tags (`<iframe>`, `<object>`, `<embed>`).
+- **Isolated Email Security Alerts:** Integrated prominent security alert callout boxes in HTML/plain-text emails and `[MarkShield 🚨 SECURITY ALERT]` subject tags when security violations occur.
+- **Selective Zip Archiving:** Only files requiring author updates or containing auto-repairs are packaged into the zip archive; 100% clean passes send only the `.xlsx` audit workbook.
+- **Excel Summary Status Simplification:** Simplified the pre-fix status string in the Summary sheet to clean `FAILED (N errors)` format.
+- **Version History Preservation:** Preserved `## Version History` sections per author requirement, exempting them from legacy section deletion rules (`E068`).
+- **Trailing Newline Bug Fix (`E077`):** Fixed bug where trailing newlines were repeatedly detected and re-added by tracking the original file ending.
+- **Auto-Fixer Enhancements:** Extended `_fix_step_headings` to handle double-space separators (`Step 2  Title`) and `_fix_video_links` to handle missing hyphens and auto-calculate `&t=SECONDSs`.
+- **Exempted 00:00 Video Timestamps:** Allowed `00:00` video timestamp links without mandatory `&t=` parameter in `verifier.py`.
+- **Expanded Mutation Regression Suite:** Expanded `test_mutations.py` to 51 mutations (100% passing).
 
 ### [2.2.0] - 2026-11-18
 - **Autonomous Auto-Fixer Module (`fixer.py`):**

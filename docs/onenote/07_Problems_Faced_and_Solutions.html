@@ -61,6 +61,12 @@
     <td>test_mutations.py looked for deleted template strings (version: '2.1', old context lines), causing AssertionErrors.</td>
     <td>Completely overhauled test_mutations.py to test the new schema (references missing name, bad url, bad type, legacy keys/lines, new section headings), updating the test suite to 46 mutations.</td>
     <td>Achieved '46 mutations, 0 problems' (100% pass rate).</td>
+  </tr><tr>
+    <td><b>9</b></td>
+    <td><b>Prompt Injection, Jailbreaks & Malicious Script Vectors in RAG Ingestion</b></td>
+    <td>Untrusted or user-submitted Markdown files could introduce prompt injections, system prompt override commands, DAN-mode jailbreaks, or executable script vectors (<script>, javascript: links, onerror event handlers) into the RAG vector store.</td>
+    <td>Introduced dedicated rules E078 (prompt injection, jailbreak, system override detection) and E079 (malicious scripts, dangerous URI schemes, event handlers) in verifier.py and rules.yaml. Enforced strict USER FIX REQUIRED rejection to failed/, added prominent email Security Alert banners and subject tags, and added 5 new security mutation tests.</td>
+    <td>All prompt injection and malicious script vectors are deterministically caught and quarantined. Test suite expanded to 51 mutations with 0 problems (100% pass rate).</td>
   </tr>
 </table>
 

@@ -56,7 +56,6 @@ legacy:
     - Key Takeaways
     - Questions this document answers
     - Related Resources
-    - Version History
 
 # Lines each procedure section must carry (**Label:** form)
 procedure_required_labels: [Goal]
@@ -80,3 +79,10 @@ limits:
   max_line_chars: 2000
 
 fail_on_warnings: false      # true = warnings also send the file to failed/
+
+# Security validation rules
+security:
+  check_prompt_injection: true
+  check_malicious_scripts: true
+  allow_scripts_in_fences: true  # Allow <script> tags inside markdown code fences only
+

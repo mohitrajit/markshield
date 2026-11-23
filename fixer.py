@@ -81,7 +81,7 @@ class MarkdownFixer:
         # Step 9: Remove obsolete legacy lines under H1
         text = self._fix_legacy_headers(text)
 
-        # Step 9b: Remove obsolete legacy sections (Version history, Key takeaways, etc.)
+        # Step 9b: Remove obsolete legacy sections (Key takeaways, Related Resources, etc.)
         text = self._fix_legacy_sections(text)
 
         # Step 10: Bare code fences (tag with inferred language or text)
@@ -108,13 +108,15 @@ class MarkdownFixer:
                     description="Converted tab indentation to 4 spaces."
                 ))
                 lines[i] = fixed
+        had_trailing_newline = text.endswith("\n")
         res = "\n".join(lines)
-        if not res.endswith("\n"):
+        if not had_trailing_newline and lines:
             self.fixes.append(FixRecord(
                 line=len(lines), code="E077", rule="TrailingNewline",
                 original="", fixed="\\n",
                 description="Added missing trailing newline at end of file."
             ))
+        if lines:
             res += "\n"
         return res
 
@@ -248,7 +250,7 @@ class MarkdownFixer:
         for i, l in enumerate(lines):
             if code_mask[i]:
                 continue
-            m = re.match(r"^(#{1,6}\s*Step\s+\d+)\s*[—–:.]\s*(\S.*)$", l)
+            m = re.match(r"^(#{1,6}\s*Step\s+\d+)(?:\s*[—–:.] *|\s{2,})(\S.*)$", l)
             if m:
                 fixed = f"{m.group(1)} - {m.group(2)}"
                 self.fixes.append(FixRecord(
@@ -263,7 +265,7 @@ class MarkdownFixer:
     def _fix_video_links(self, text):
         lines = text.splitlines()
         code_mask = _scan_fences(lines)
-        vid_pat = re.compile(r"(\[((?:\d{1,2}:)?\d{1,2}:\d{2}))\s*[—–:]\s*([^\]]+\]\(https?://(?:www\.)?youtube\.com/[^)]+\))")
+        vid_pat = re.compile(r"(\[((?:\d{1,2}:)?\d{1,2}:\d{2}))\s*(?:[—–:]\s*|(?!\s*-)\s+)([^\]]+\]\(https?://(?:www\.)?youtube\.com/[^)]+\))")
         single_min_pat = re.compile(r"\[(\d:\d{2})\s*-\s*([^\]]+\]\(https?://(?:www\.)?youtube\.com/[^)]+\))")
 
         for i, l in enumerate(lines):
@@ -298,6 +300,30 @@ class MarkdownFixer:
                         description="Appended 's' unit to YouTube URL timestamp (&t=SECONDSs)."
                     ))
                     cur = fixed
+
+            # NEW: insert missing &t= when the URL has no &t= at all
+            # but the link text has a valid [MM:SS - ...] timestamp.
+            # Exception: 00:00 is redundant (&t=0s = play from start, the default).
+            if "youtube.com" in cur and "&t=" not in cur and "?t=" not in cur:
+                ts_m = re.search(r"\[((?:\d{2}:)?\d{2}:\d{2})\s*-", cur)
+                if ts_m:
+                    # compute seconds from MM:SS or HH:MM:SS
+                    parts = ts_m.group(1).split(":")
+                    secs = sum(int(p) * (60 ** (len(parts) - 1 - idx)) for idx, p in enumerate(parts))
+                    # Only insert &t= for non-zero timestamps; 00:00 is fine without it
+                    if secs > 0:
+                        fixed = re.sub(
+                            r"(https?://(?:www\.)?youtube\.com/[^)\s]+?)(\))",
+                            lambda mo: mo.group(1) + f"&t={secs}s" + mo.group(2),
+                            cur
+                        )
+                        if fixed != cur:
+                            self.fixes.append(FixRecord(
+                                line=i + 1, code="E082", rule="InsertMissingTimestampToVideoUrl",
+                                original=cur, fixed=fixed,
+                                description=f"Inserted missing &t={secs}s into YouTube URL from displayed timestamp."
+                            ))
+                            cur = fixed
             lines[i] = cur
         return "\n".join(lines) + ("\n" if text.endswith("\n") else "")
 
@@ -372,7 +398,6 @@ class MarkdownFixer:
             "Key Takeaways",
             "Questions this document answers",
             "Related Resources",
-            "Version History",
         ]
         lines = text.splitlines()
         code_mask = _scan_fences(lines)

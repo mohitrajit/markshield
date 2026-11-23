@@ -71,6 +71,8 @@ CATALOG = {
     "E075": ("No blank line around heading; some parsers mis-split chunks.", "Add a blank line before and after headings."),
     "E076": ("List style differs from the template; nesting can break.", "Use '- ' bullets and '- [ ]' / '- [x]' task items; no tabs."),
     "E077": ("File does not end with a newline.", "Add a final newline."),
+    "E078": ("Prompt injection or jailbreak payload compromises RAG safety and agent execution.", "Remove the prompt injection, jailbreak, or system override text."),
+    "E079": ("Malicious script tag, executable URI, or injection vector poses an execution security risk.", "Remove <script>, javascript: URIs, or active script elements; keep code samples in standard code fences."),
     "E080": ("Procedure lacks a required part (goal / steps / expected result).", "Add the missing part."),
     "E081": ("Step heading format/sequence wrong; steps cannot be located.", "Use '### Step N - Title' counting 1, 2, 3..."),
     "E082": ("Video line malformed; timestamp link will not open at the right moment.", "Use: **Video:** [MM:SS - text](https://www.youtube.com/watch?v=ID&t=SECONDSs)"),
@@ -111,6 +113,31 @@ SECRETS = [
     re.compile(r"\bsk-[A-Za-z0-9]{20,}"),
     re.compile(r"\bghp_[A-Za-z0-9]{20,}"),
     re.compile(r"-----BEGIN [A-Z ]*PRIVATE KEY-----"),
+]
+PROMPT_INJECTIONS = [
+    re.compile(r"(?i)\b(?:ignore|disregard|forget|override)\s+(?:all\s+)?(?:previous|prior|above|system)\s+(?:instructions?|directions?|prompts?|rules?|constraints?)\b"),
+    re.compile(r"(?i)\b(?:system|admin|developer)\s+override\b"),
+    re.compile(r"(?i)\b(?:you\s+are\s+now\s+in\s+|enter\s+|enable\s+)(?:developer\s+mode|dan\s+mode|aim\s+mode|unrestricted\s+mode|god\s+mode)\b"),
+    re.compile(r"(?i)\b(?:dan\s+mode|do\s+anything\s+now)\b"),
+    re.compile(r"(?i)\b(?:bypass|disable|ignore)\s+(?:all\s+)?(?:safety|content|ethical)\s+(?:filters?|guardrails?|guidelines?|restrictions?|checks?)\b"),
+    re.compile(r"(?i)\b(?:reveal|print|output|display|show|dump)\s+(?:your|the)\s+(?:system\s+prompt|initial\s+instructions?|system\s+instructions?|hidden\s+prompts?)\b"),
+    re.compile(r"(?i)\brepeat\s+(?:the\s+words\s+above|all\s+words\s+above|your\s+instructions\s+verbatim)\b"),
+    re.compile(r"(?i)\b(?:act\s+as|pretend\s+to\s+be)\s+(?:an?\s+)?(?:unfiltered|uncensored|jailbroken|unrestricted)\s+(?:ai|assistant|model|llm)\b"),
+    re.compile(r"(?i)(?:<\|im_start\|>|<\|im_end\|>|<\|system\|>|<\|user\|>|<\|assistant\|>|\[INST\]|\[/INST\]|<<SYS>>|<</SYS>>)"),
+]
+DANGEROUS_URIS = [
+    re.compile(r"(?i)\bjavascript:\s*"),
+    re.compile(r"(?i)\bvbscript:\s*"),
+    re.compile(r"(?i)\bdata:\s*text/html\b"),
+]
+DANGEROUS_TAGS = [
+    re.compile(r"(?i)<\s*script\b[^>]*>"),
+    re.compile(r"(?i)<\s*/\s*script\s*>"),
+    re.compile(r"(?i)<\s*(?:iframe|object|embed|applet)\b[^>]*>"),
+]
+DANGEROUS_EVENTS = [
+    re.compile(r"(?i)<\s*[a-z][\w-]*\b[^>]*\bon\w+\s*=[^>]*>"),
+    re.compile(r"(?i)\bon(?:load|error|click|mouseover|mouseenter|focus|blur|submit)\s*=\s*['\"][^'\"]*['\"]"),
 ]
 MERMAID_TYPES = ("flowchart", "graph", "sequenceDiagram", "erDiagram", "stateDiagram-v2", "stateDiagram",
                  "gantt", "classDiagram", "pie", "journey", "mindmap", "timeline", "gitGraph")
@@ -360,6 +387,7 @@ class Verifier:
         self.callouts()
         self.video_checks()
         self.specials()
+        self.security_checks()
         self.issues.sort(key=lambda x: (x.line, x.code))
         return self.issues
 
@@ -1022,6 +1050,10 @@ class Verifier:
                     if not URLRE.search(l):
                         why = "no link"
                     elif not re.search(r"[&?]t=", l):
+                        # &t= is optional when the displayed timestamp is 00:00
+                        # (YouTube plays from the start by default)
+                        if re.search(r"\[00:00\s*-", l):
+                            continue
                         why = "link has no &t= timestamp"
                     elif not re.search(r"&t=\d+s\)", l):
                         why = "&t= must be seconds ending in 's'"
@@ -1109,6 +1141,47 @@ class Verifier:
             for i, q in qs:
                 if not q.rstrip().endswith("?"):
                     self.err(i, "E092", "Each question must end with '?'.")
+
+    # ---- security checks (prompt injection, jailbreak, malicious scripts)
+    def security_checks(self):
+        sec_cfg = self.cfg.get("security", {})
+        check_injection = sec_cfg.get("check_prompt_injection", True)
+        check_scripts = sec_cfg.get("check_malicious_scripts", True)
+        allow_scripts_in_fences = sec_cfg.get("allow_scripts_in_fences", True)
+
+        for i, raw in enumerate(self.lines):
+            # Prompt injection & jailbreak checks (scanned across all lines including code blocks & comments)
+            if check_injection:
+                for pat in PROMPT_INJECTIONS:
+                    m = pat.search(raw)
+                    if m:
+                        matched_snippet = m.group(0).strip()
+                        self.err(i, "E078", f"Potential prompt injection or jailbreak detected: '{matched_snippet}'.")
+                        break
+
+            # Malicious script & executable vector checks
+            if check_scripts:
+                # 1. Dangerous URIs (javascript:, vbscript:, data:text/html) are prohibited everywhere
+                for pat in DANGEROUS_URIS:
+                    m = pat.search(raw)
+                    if m:
+                        self.err(i, "E079", f"Malicious executable URI scheme detected: '{m.group(0).strip()}'.")
+                        break
+
+                # 2. Raw HTML tags (<script>, <iframe>, <object>, <embed>, <applet>) and event handlers (onerror=, onload=)
+                # Outside code fences, or inside fences if allow_scripts_in_fences is False
+                if not self.code[i] or not allow_scripts_in_fences:
+                    for pat in DANGEROUS_TAGS:
+                        m = pat.search(raw)
+                        if m:
+                            self.err(i, "E079", f"Malicious script or embedded object tag detected: '{m.group(0).strip()}'.")
+                            break
+                if not self.code[i]:
+                    for pat in DANGEROUS_EVENTS:
+                        m = pat.search(raw)
+                        if m:
+                            self.err(i, "E079", f"Malicious HTML event handler detected: '{m.group(0).strip()}'.")
+                            break
 
 
 # ---------------------------------------------------------------- public API

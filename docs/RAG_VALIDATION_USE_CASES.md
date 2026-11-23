@@ -109,6 +109,8 @@ Authoritative catalog of all Markdown structural, syntactic, and RAG chunking va
 * `UC-SEC-04`: **Escaped Markdown Outside Code** (`E073`) — Flags backslash escapes (`\*\*text\*\*`) that show up literally in chunk embeddings. `[IMPLEMENTED]`
 * `UC-SEC-05`: **Trailing Backslash Line Breaks** (`E073`) — Flags trailing backslashes that cause unexpected CommonMark line joins. `[IMPLEMENTED]`
 * `UC-SEC-06`: **Template Placeholder Detection** (`E017`) — Flags unreplaced placeholders (`DOC_ID_`, `VIDEO_ID`, `example.com`). `[IMPLEMENTED]`
+* `UC-SEC-07`: **Prompt Injection, System Override & Jailbreak Detection** (`E078`) — Detects malicious instruction override payloads, system prompt leakage attacks, DAN mode/jailbreak personas, and LLM delimiter tokens (`<|im_start|>`, `[INST]`, `<<SYS>>`). `[IMPLEMENTED]`
+* `UC-SEC-08`: **Malicious Executable Script, Dangerous URI & Event Handler Detection** (`E079`) — Detects raw `<script>` tags, executable URI schemes (`javascript:`, `vbscript:`, `data:text/html`), active HTML event handlers (`onerror=`, `onload=`, `onclick=`), and unauthorized embedding tags (`<iframe>`, `<object>`, `<embed>`). `[IMPLEMENTED]`
 
 ---
 
@@ -129,7 +131,7 @@ Authoritative catalog of all Markdown structural, syntactic, and RAG chunking va
 * `UC-FIX-06`: **Video Timestamp Normalization** (`E082`) — Converts timestamp link dashes to hyphens, pads single-digit minutes (`4:56` $\to$ `04:56`), and synchronizes `&t=SECONDSs`. `[IMPLEMENTED]`
 * `UC-FIX-07`: **H1 Prefix Alignment** (`E016`) — Trims extraneous prefixes like `Topic - ` to align directly with front-matter title metadata. `[IMPLEMENTED]`
 * `UC-FIX-08`: **Obsolete Legacy Header Removal** (`E067`) — Strips obsolete metadata lines under H1 (`**Video duration:**`, `**Platform:**`). `[IMPLEMENTED]`
-* `UC-FIX-09`: **Obsolete Legacy Section Removal** (`E068`) — Automatically removes eliminated sections (`## Version history`, `## Key takeaways`) and their tables. `[IMPLEMENTED]`
+* `UC-FIX-09`: **Obsolete Legacy Section Removal** (`E068`) — Automatically removes eliminated sections (`## Key takeaways`, etc.) and their tables. Note: `## Version History` is preserved for historical reference per user requirement. `[IMPLEMENTED]`
 * `UC-FIX-10`: **Bare Code Fence Tagging** (`E031`) — Infers code language (`sql`, `python`, `json`, `bash`, `html`) and tags bare code fences. `[IMPLEMENTED]`
 * `UC-FIX-11`: **ATX Heading Space Enforcement** (`E024`) — Enforces whitespace after `#` (`##Heading` $\to$ `## Heading`). `[IMPLEMENTED]`
 * `UC-FIX-12`: **Heading Promotion** (`E021`) — Promotes top-level `###` to `##` in documents that skip H2 entirely (e.g. `Glossary.md`). `[IMPLEMENTED]`

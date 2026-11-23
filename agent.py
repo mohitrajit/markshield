@@ -79,6 +79,8 @@ RULE_IMPACTS = {
     "E068": "Obsolete legacy section duplicates metadata and pollutes document body semantic search.",
     "E072": "Raw HTML tags degrade embedding fidelity and confuse markdown chunkers.",
     "E075": "Missing blank line padding causes markdown parser to coalesce distinct syntax blocks.",
+    "E078": "Malicious prompt injection or jailbreak payload compromises RAG safety and LLM execution integrity.",
+    "E079": "Malicious script, executable URI, or injection vector introduces security risks to RAG clients and pipelines.",
     "E080": "Missing procedure goal degrades instruction retrieval accuracy.",
     "E081": "Non-standard step heading prevents procedural chunking and sequence indexing.",
     "E082": "Malformed video timestamp link breaks multimedia reference retrieval and player jump links.",
@@ -541,6 +543,56 @@ def render_html(results, excel_filename=None, processed_at=None, attached_md_fil
     )
     rows.append("</div>")
 
+    # Isolated Security Threats Alert Box
+    security_threats = []
+    for r in results:
+        for item in r.get("combined_issues", []):
+            if item.get("code") in ("E078", "E079"):
+                security_threats.append({
+                    "file": r["file"],
+                    "line": item.get("line", 1),
+                    "code": item.get("code", ""),
+                    "threat": "Prompt Injection / Jailbreak" if item.get("code") == "E078" else "Malicious Script / Vector",
+                    "message": item.get("message", ""),
+                    "impact": item.get("impact", ""),
+                    "fix": item.get("fix", "")
+                })
+
+    if security_threats:
+        sec_files = sorted(list({s["file"] for s in security_threats}))
+        rows.append(
+            "<div style='background:#fff5f5;border:2px solid #cf222e;border-radius:6px;padding:16px 20px;margin-bottom:22px;'>"
+            "<div style='display:flex;align-items:center;gap:10px;'>"
+            "<span style='font-size:22px;'>&#9888;&#65039;</span>"
+            f"<h3 style='margin:0;color:#cf222e;font-size:16px;text-transform:uppercase;letter-spacing:0.5px;'>Security Alert: Malicious Content & Injection Threats Detected ({len(security_threats)} Total)</h3>"
+            "</div>"
+            f"<p style='margin:10px 0 14px 0;font-size:13px;color:#24292f;line-height:1.5;'>"
+            f"<b>CRITICAL SECURITY WARNING:</b> The validation engine detected prompt injection, jailbreak, or malicious script code across <b>{len(sec_files)}</b> document(s). "
+            "These documents pose critical safety and execution risks and have been <b>strictly quarantined to the <code>failed/</code> directory</b> and blocked from RAG embedding/ingestion:"
+            "</p>"
+            "<table border='1' cellpadding='8' cellspacing='0' style='border-collapse:collapse;width:100%;font-size:12px;background:#ffffff;border-color:#ffccd0;'>"
+            "<tr style='background:#ffebe9;color:#721c24;text-align:left;'>"
+            "<th>Document</th>"
+            "<th style='text-align:center;'>Line</th>"
+            "<th style='text-align:center;'>Code</th>"
+            "<th>Threat Category</th>"
+            "<th>Detected Vector</th>"
+            "<th>Required Action</th>"
+            "</tr>"
+        )
+        for st in security_threats:
+            rows.append(
+                f"<tr>"
+                f"<td><b>{html.escape(st['file'])}</b></td>"
+                f"<td style='text-align:center;'>{st['line']}</td>"
+                f"<td style='text-align:center;'><span style='background:#cf222e;color:#ffffff;padding:2px 6px;border-radius:3px;font-weight:bold;'>{st['code']}</span></td>"
+                f"<td><b>{html.escape(st['threat'])}</b></td>"
+                f"<td style='color:#cf222e;font-family:monospace;'>{html.escape(st['message'])}</td>"
+                f"<td style='font-size:11px;color:#57606a;'>{html.escape(st['fix'])}</td>"
+                f"</tr>"
+            )
+        rows.append("</table></div>")
+
     # Summary Table
     rows.append("<h3 style='margin-top:0;font-size:15px;color:#24292f;'>Document Processing Summary</h3>")
     rows.append("<table border='1' cellpadding='8' cellspacing='0' style='border-collapse:collapse;width:100%;font-size:13px;background:#ffffff;border-color:#d0d7de;'>")
@@ -595,12 +647,12 @@ def render_html(results, excel_filename=None, processed_at=None, attached_md_fil
         )
 
     if zip_filename:
-        count_str = f" ({len(attached_md_files)} files)" if attached_md_files else ""
+        count_str = f" ({len(attached_md_files)} file{'s' if len(attached_md_files) != 1 else ''})" if attached_md_files else ""
         file_list = ", ".join(f"<code>{html.escape(f)}</code>" for f in (attached_md_files or []))
         rows.append(
-            f"<div style='background:#f0fff4;border-left:4px solid #2da44e;padding:12px 16px;margin:10px 0;border-radius:3px;'>"
-            f"<strong>&#128230; All Markdown Files Packaged in Zip Archive:</strong> <code style='background:#ffffff;padding:2px 6px;border-radius:3px;'>{html.escape(zip_filename)}</code>{count_str}<br>"
-            f"<span style='font-size:12px;color:#57606a;'>All auto-repaired and processed markdown files are bundled into this single archive for clean 1-click download: {file_list}</span>"
+            f"<div style='background:#fff8f0;border-left:4px solid #d97706;padding:12px 16px;margin:10px 0;border-radius:3px;'>"
+            f"<strong>&#128230; Action Required / Auto-Repaired Markdown Files Packaged in Zip Archive:</strong> <code style='background:#ffffff;padding:2px 6px;border-radius:3px;'>{html.escape(zip_filename)}</code>{count_str}<br>"
+            f"<span style='font-size:12px;color:#57606a;'>The markdown files that require user updates or were auto-repaired by the agent are packaged in this archive for your review: {file_list}</span>"
             f"</div>"
         )
     elif attached_md_files:
@@ -769,18 +821,34 @@ def send_email(results, attachment_path=None, processed_at=None, attach_md=True,
     if len(results) == 1:
         r0 = results[0]
         if r0["passed"]:
-            if total_fixed > 0:
-                subject = f"[MarkShield] PASSED (Auto-Repaired): {r0['file']} ({total_fixed} fixed)"
-            else:
-                subject = f"[MarkShield] PASSED: {r0['file']}"
+            subject = f"[MarkShield] PASSED: {r0['file']}"
         else:
-            subject = f"[MarkShield] ACTION REQUIRED: {r0['file']} ({r0['errors']} errors need user update, {total_fixed} auto-fixed)"
+            if r0.get("errors", 0) > 0 and total_fixed > 0:
+                subject = f"[MarkShield] ACTION REQUIRED: {r0['file']} ({r0['errors']} errors need user update, {total_fixed} auto-fixed)"
+            elif r0.get("errors", 0) > 0:
+                subject = f"[MarkShield] ACTION REQUIRED: {r0['file']} ({r0['errors']} errors need user update)"
+            else:
+                subject = f"[MarkShield] ACTION REQUIRED: {r0['file']} ({total_fixed} auto-fixed, review required)"
     else:
         p = sum(r["passed"] for r in results)
         if all_passed:
-            subject = f"[MarkShield] PASSED: {p}/{len(results)} ready for RAG ({total_fixed} auto-fixed)"
+            subject = f"[MarkShield] PASSED: {p}/{len(results)} ready for RAG"
         else:
-            subject = f"[MarkShield] ACTION REQUIRED: {p}/{len(results)} passed ({total_fixed} auto-fixed, {total_user_fix} need user update)"
+            if total_user_fix > 0:
+                subject = f"[MarkShield] ACTION REQUIRED: {p}/{len(results)} clean passed ({total_fixed} auto-fixed, {total_user_fix} need user update)"
+            else:
+                subject = f"[MarkShield] ACTION REQUIRED: {p}/{len(results)} clean passed ({total_fixed} auto-fixed, review required)"
+
+    security_threats = [
+        {"file": r["file"], "line": item.get("line", 1), "code": item.get("code", ""), "message": item.get("message", "")}
+        for r in results
+        for item in r.get("combined_issues", [])
+        if item.get("code") in ("E078", "E079")
+    ]
+
+    if security_threats:
+        sec_doc_cnt = len({s["file"] for s in security_threats})
+        subject = f"[MarkShield 🚨 SECURITY ALERT] {len(security_threats)} threat(s) detected in {sec_doc_cnt} document(s)"
 
     excel_name = attachment_path.name if attachment_path else None
     zip_name = zip_path.name if (attach_md and zip_path and Path(zip_path).is_file()) else None
@@ -799,11 +867,30 @@ def send_email(results, attachment_path=None, processed_at=None, attach_md=True,
         f"Agent Auto-Fixed: {total_fixed} | User Action Required: {total_user_fix}",
         ""
     ]
+
+    if security_threats:
+        text_lines.insert(0, "")
+        text_lines.insert(0, "================================================================================")
+        text_lines.insert(0, f"🚨 CRITICAL SECURITY ALERT: {len(security_threats)} MALICIOUS THREAT(S) DETECTED")
+        text_lines.insert(0, "================================================================================")
+        sec_box = [
+            f"Prompt injection, jailbreak, or malicious script code detected in {len({s['file'] for s in security_threats})} document(s):"
+        ]
+        for st in security_threats:
+            sec_box.append(f"  • {st['file']} [Line {st['line']}, {st['code']}]: {st['message']}")
+        sec_box.append("Action: These files have been quarantined in failed/ and blocked from RAG ingestion.")
+        sec_box.append("================================================================================")
+        text_lines = sec_box + text_lines
     for r in results:
         fixed_cnt = r.get("fixed_count", 0)
         user_cnt = r.get("errors", 0)
         warn_cnt = r.get("warnings", 0)
-        res_str = f"PASSED ({fixed_cnt} auto-fixed)" if r["passed"] else f"FAILED ({user_cnt} errors need user update, {fixed_cnt} auto-fixed, {warn_cnt} warnings)"
+        if r["passed"]:
+            res_str = "PASSED (Clean)"
+        elif user_cnt > 0:
+            res_str = f"FAILED ({user_cnt} errors need user update, {fixed_cnt} auto-fixed, {warn_cnt} warnings)"
+        else:
+            res_str = f"FAILED ({fixed_cnt} auto-fixed, review required, {warn_cnt} warnings)"
         text_lines.append(f" - {r['file']}: {res_str}")
 
     if excel_name:
@@ -813,7 +900,7 @@ def send_email(results, attachment_path=None, processed_at=None, attach_md=True,
 
     if zip_name:
         text_lines.append("")
-        text_lines.append(f"All processed Markdown files packaged in single archive: {zip_name} ({len(md_names or [])} files)")
+        text_lines.append(f"Markdown files requiring attention or auto-repaired packaged in zip archive: {zip_name} ({len(md_names or [])} files)")
         for mdn in (md_names or []):
             text_lines.append(f" - {mdn}")
 
@@ -913,7 +1000,7 @@ def run_batch(cfg, inbox=None, verified=None, failed=None, reports=None, settle=
                 "raw_passed": False,
                 "raw_errors_count": 1,
                 "raw_codes": ["E001"],
-                "raw_status_str": "FAILED (1 error: E001)",
+                "raw_status_str": "FAILED (1 error)",
                 "fixes": [],
                 "issues": [],
                 "combined_issues": [{
@@ -948,13 +1035,13 @@ def run_batch(cfg, inbox=None, verified=None, failed=None, reports=None, settle=
             raw_status_str = "PASSED (Clean)"
         else:
             codes_str = ", ".join(raw_codes[:4]) + ("..." if len(raw_codes) > 4 else "")
-            raw_status_str = f"FAILED ({len(raw_errors)} errors: {codes_str})"
+            raw_status_str = f"FAILED ({len(raw_errors)} errors)"
 
         # 2. Autonomous Auto-Fixer: Heal mechanical formatting flaws
         fixed_text, fixes = fix_markdown(raw_text, f.name)
         if fixed_text != raw_text:
             try:
-                f.write_text(fixed_text, encoding="utf-8")
+                f.write_text(fixed_text, encoding="utf-8", newline="\n")
             except OSError as e:
                 print(f"Warning: Could not save auto-fixes to {f}: {e}")
 
@@ -1005,6 +1092,22 @@ def run_batch(cfg, inbox=None, verified=None, failed=None, reports=None, settle=
         r["fixes"] = fixes
         r["total_detected"] = len(fixes) + r["errors"] + r["warnings"]
         r["combined_issues"] = combined_issues
+
+        # Consider file PASSED only if it has 0 user errors AND 0 agent auto-fixes.
+        # If any agent fixes were applied, consider it FAILED (needs user review).
+        r["passed"] = (r.get("errors", 0) == 0 and len(fixes) == 0)
+
+        # Pre-fix status: clean only if 0 raw errors and 0 auto-fixes
+        if len(raw_errors) > 0:
+            raw_passed = False
+            raw_status_str = f"FAILED ({len(raw_errors)} errors)"
+        elif len(fixes) > 0:
+            raw_passed = False
+            raw_status_str = f"FAILED ({len(fixes)} auto-fixed)"
+        else:
+            raw_passed = True
+            raw_status_str = "PASSED (Clean)"
+
         r["raw_passed"] = raw_passed
         r["raw_errors_count"] = len(raw_errors)
         r["raw_codes"] = raw_codes
@@ -1057,14 +1160,27 @@ def run_batch(cfg, inbox=None, verified=None, failed=None, reports=None, settle=
     # Save Excel report
     excel_path = generate_excel_report(results, reports, display_time)
 
-    # If attach_md and processed_md_files, package all processed markdown files into a single zip archive
+    # Determine which markdown files need to be zipped and sent:
+    # - If all files passed cleanly without any agent fixes -> no zip file is created or sent.
+    # - If any file failed verification OR had agent fixes applied ("consider agent fix in failed files list"),
+    #   zip only those files and attach the archive.
+    files_to_zip = []
+    if attach_md:
+        for r in results:
+            is_failed = not r.get("passed", False)
+            is_agent_fixed = r.get("fixed_count", 0) > 0
+            if is_failed or is_agent_fixed:
+                dest = r.get("destination")
+                if dest:
+                    files_to_zip.append((dest, r.get("file", Path(dest).name)))
+
     zip_path = None
-    if attach_md and processed_md_files:
+    if files_to_zip:
         zip_name = f"Markdown_Files_{stamp_file}.zip"
         zip_path = _unique_path(reports / zip_name)
         seen_arcnames = set()
         with zipfile.ZipFile(zip_path, "w", compression=zipfile.ZIP_DEFLATED) as zf:
-            for p, orig_name in processed_md_files:
+            for p, orig_name in files_to_zip:
                 p_obj = Path(p)
                 if p_obj.is_file():
                     arcname = orig_name or p_obj.name
@@ -1074,7 +1190,7 @@ def run_batch(cfg, inbox=None, verified=None, failed=None, reports=None, settle=
                     zf.write(p_obj, arcname=arcname)
 
     # Save HTML report
-    attached_md_names = [orig_name for _, orig_name in processed_md_files] if attach_md else []
+    attached_md_names = [orig_name for _, orig_name in files_to_zip] if zip_path else []
     (reports / f"report_{stamp_file}.html").write_text(
         render_html(results, excel_path.name, display_time, attached_md_names, zip_filename=zip_path.name if zip_path else None),
         encoding="utf-8"
@@ -1090,7 +1206,12 @@ def run_batch(cfg, inbox=None, verified=None, failed=None, reports=None, settle=
             zip_path=zip_path,
             md_names=attached_md_names
         )
-        zip_desc = f" and single zip archive ({zip_path.name} with {len(attached_md_names)} MD files)." if (attach_md and zip_path) else " (MD files attachment disabled)."
+        if attach_md and zip_path:
+            zip_desc = f" and single zip archive ({zip_path.name} with {len(attached_md_names)} failed/agent-fixed MD files)."
+        elif not attach_md:
+            zip_desc = " (MD files attachment disabled)."
+        else:
+            zip_desc = " (All files passed clean - no zip attachment required)."
         print(f"Email sent successfully with Excel report ({excel_path.name})" + zip_desc)
     except Exception as e:
         print(f"Email failed: {e}")
@@ -1153,7 +1274,7 @@ def test_email():
     mock_results = [{
         "file": "test_connection.md",
         "raw_passed": False,
-        "raw_status_str": "FAILED (1 error: E072)",
+        "raw_status_str": "FAILED (1 error)",
         "passed": True,
         "errors": 0,
         "warnings": 0,

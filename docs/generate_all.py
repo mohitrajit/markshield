@@ -340,6 +340,13 @@ PROBLEMS_DATA = [
         "root_cause": "test_mutations.py looked for deleted template strings (version: '2.1', old context lines), causing AssertionErrors.",
         "fix": "Completely overhauled test_mutations.py to test the new schema (references missing name, bad url, bad type, legacy keys/lines, new section headings), updating the test suite to 46 mutations.",
         "outcome": "Achieved '46 mutations, 0 problems' (100% pass rate)."
+    },
+    {
+        "num": "9",
+        "problem": "Prompt Injection, Jailbreaks & Malicious Script Vectors in RAG Ingestion",
+        "root_cause": "Untrusted or user-submitted Markdown files could introduce prompt injections, system prompt override commands, DAN-mode jailbreaks, or executable script vectors (<script>, javascript: links, onerror event handlers) into the RAG vector store.",
+        "fix": "Introduced dedicated rules E078 (prompt injection, jailbreak, system override detection) and E079 (malicious scripts, dangerous URI schemes, event handlers) in verifier.py and rules.yaml. Enforced strict USER FIX REQUIRED rejection to failed/, added prominent email Security Alert banners and subject tags, and added 5 new security mutation tests.",
+        "outcome": "All prompt injection and malicious script vectors are deterministically caught and quarantined. Test suite expanded to 51 mutations with 0 problems (100% pass rate)."
     }
 ]
 
@@ -393,6 +400,8 @@ ERROR_CATALOG = [
     ("E075", "Quality", "Missing blank line padding around heading.", "Insert blank line immediately before and after heading."),
     ("E076", "Quality", "Tab characters used for indentation; rendering breaks.", "Replace tabs with spaces; use '- ' for unordered lists."),
     ("E077", "Quality", "Missing final newline at end of file.", "Add a single blank newline at the very end of the file."),
+    ("E078", "Security", "Prompt injection, system override, or jailbreak payload detected.", "Remove prompt injection, jailbreak, or system override text immediately."),
+    ("E079", "Security", "Malicious script tag, executable URI (javascript:), or event handler detected.", "Remove <script>, javascript: URIs, or active event handlers; use code fences for safe samples."),
     ("E080", "Procedure", "Procedure lacks required Goal or Expected Result label.", "Include '**Goal:**' and '**Expected result:**' labels in procedure."),
     ("E081", "Procedure", "Step heading format or numbering sequence wrong.", "Use '### Step N - Title' with integer counting 1, 2, 3..."),
     ("E082", "Video", "Malformed video timestamp line; deep-linking fails.", "Format as **Video:** [MM:SS - Text](url&t=Ss)."),
@@ -1308,6 +1317,18 @@ python docs/generate_all.py
 ---
 
 ## 11. Project Changelog
+
+### [2.1.0] - 2026-11-23
+- **Added:** Prompt Injection and Jailbreak Detection (`E078`) catching instruction overrides, DAN personas, and special tokens (`<|im_start|>`, `[INST]`).
+- **Added:** Malicious Executable Script and Dangerous URI Detection (`E079`) catching raw `<script>` tags, `javascript:` / `vbscript:` / `data:text/html` schemes, and HTML event handlers (`onerror=`, `onload=`).
+- **Added:** Isolated Security Alert warnings in HTML/plain-text emails and `[MarkShield 🚨 SECURITY ALERT]` subject tagging.
+- **Added:** Selective zip packaging in `agent.py`: clean validation batches attach only the `.xlsx` report; files with errors or agent fixes are packaged in a single archive.
+- **Added:** Simplified Excel Summary status string (`FAILED (N errors)`).
+- **Added:** Version History section preservation: preserved for future reference and removed from legacy deletion rules.
+- **Fixed:** E077 phantom trailing newline bug where newline was repeatedly flagged and re-added.
+- **Fixed:** E081 step heading regex supporting double-space separators (`Step 2  Title`).
+- **Fixed:** E082 video timestamp normalization supporting missing hyphens and auto-calculating `&t=SECONDSs`.
+- **Verified:** Expanded mutation regression test suite to 51 passing mutations (`test_mutations.py`).
 
 ### [2.0.0] - 2026-11-13
 - **Added:** Full technical documentation suite under `docs/`:
