@@ -2,6 +2,8 @@
 doc_id: "RAG-SAMPLE-MASTER-0001"
 title: "Master Template - Connecting to a Database Using a Client Tool"
 source_file: "RAG-SAMPLE-MASTER-0001.md"
+# Allowed reference types: [pdf, video, doc, docx, xlsx, pptx, web, image, other]
+# If you have another file type, please contact the administrator of this document.
 references:
   - name: "Connecting to a Database - Source Guide.pdf"
     url: "https://example.sharepoint.com/:b:/s/Team/SOURCE_FILE_ID"
@@ -34,6 +36,8 @@ related_docs: ["RAG-SAMPLE-MASTER-0002", "RAG-SAMPLE-MASTER-0003"]
 > **Purpose:** This is a reference template showing every Markdown pattern commonly used in a RAG knowledge base: source links, YouTube timestamps, procedures, flowcharts, code, tables, callouts, FAQs, troubleshooting, and metadata. Copy the sections you need and delete the rest.
 >
 > **Important:** All URLs, IDs, server names, and values in this file are placeholders. Replace `VIDEO_ID`, `PLAYLIST_ID`, `SOURCE_FILE_ID`, and the example.com links with real values before use.
+>
+> **Note:** In the front-matter `references` block, the `type` field only accepts: `pdf`, `video`, `doc`, `docx`, `xlsx`, `pptx`, `web`, `image`, `other`. If you have another file type, please contact the administrator of this document.
 
 **Summary:** This tutorial shows beginners how to connect to a database server using a client tool. It covers choosing the server type, entering the server name, selecting an authentication method, and opening a query editor.
 

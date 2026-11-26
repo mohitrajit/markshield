@@ -151,6 +151,17 @@ class MarkdownFixer:
                 continue
             seen_keys[key] = idx
 
+            # Fix missing space after colon: e.g. audience:[...] or title:"..."
+            if re.match(r"^([A-Za-z_][\w-]*):(?!\s)(.+)$", line):
+                fixed_line = f"{key}: {val}\n"
+                self.fixes.append(FixRecord(
+                    line=idx + 2, code="E010", rule="ColonSpacing",
+                    original=line.strip(), fixed=fixed_line.strip(),
+                    description=f"Added missing space after colon for key '{key}'."
+                ))
+                line = fixed_line
+                modified = True
+
             # Convert single string to list for known list fields
             if key in ("audience", "roles_required", "tags"):
                 # e.g. audience: "Architect" or audience: Architect
