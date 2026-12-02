@@ -37,7 +37,7 @@ Authoritative catalog of all Markdown structural, syntactic, and RAG chunking va
 * `UC-HEAD-06`: **Non-Empty Heading Validation** (`E024`) — Flags empty headings like `## ` or `### `. `[IMPLEMENTED]`
 * `UC-HEAD-07`: **Duplicate Sibling Heading Warning** (`E024`) — Warns on duplicate headings creating ambiguous vector chunk anchors. `[IMPLEMENTED]`
 * `UC-HEAD-08`: **Heading Blank Line Padding** (`E075`) — Enforces blank lines before and after headings to prevent paragraph concatenation. `[IMPLEMENTED]`
-* `UC-HEAD-09`: **Hierarchical Section Numbering Consistency** (`E025` / `E026`) — If numbered headings are used (`## 1. `, `### 1.1 `), enforces ascending order and parent-child fit. `[IMPLEMENTED]`
+* `UC-HEAD-09`: **Hierarchical Section Numbering Consistency** (`E025` / `E026`) — If numbered headings are used (`## 1. `, `### 1.1 `, or `#### 1.1 ` under `### 1. ` / `### Step 1 - `), enforces ascending order and parent-child fit. `[IMPLEMENTED]`
 
 ---
 
@@ -116,9 +116,9 @@ Authoritative catalog of all Markdown structural, syntactic, and RAG chunking va
 
 ## 11. Chunk Boundaries & RAG Splitting Limits
 * `UC-CHUNK-01`: **Maximum Heading Chunk Size Warning** (`E070`) — Warns when text under a single heading exceeds 2,500 characters without subheadings, preventing arbitrary mid-thought sentence splitting. `[IMPLEMENTED]`
-* `UC-CHUNK-02`: **Sequential Procedure Steps** (`E080` / `E081`) — Validates step sequence (`Step 1 - ...`, `Step 2 - ...`) and procedural completeness. `[IMPLEMENTED]`
-* `UC-CHUNK-03`: **Structured Troubleshooting Entries** (`E090`) — Validates Symptom, Cause, and Fix triplets. `[IMPLEMENTED]`
-* `UC-CHUNK-04`: **FAQ Q&A Formatting & Multi-Format Answers** (`E091`) — Enforces `### Q: ...?` heading format and accompanied by an explicit `**A:** ...` answer line. Fully supports prose answers, comparison tables (with `**A:** ...` lead-in statement), and code block queries (with `**A:** Use the following query:` lead-in). `[IMPLEMENTED]`
+* `UC-CHUNK-02`: **Sequential Procedure Steps** (`E080` / `E081`) — Validates step sequence (`### Step N - Title` or `### N. Title`) and flags missing `**Goal:**` / `**Expected result:**` as non-blocking warnings; excludes SQL `Stored Procedure` sections via `rules.yaml`. `[IMPLEMENTED]`
+* `UC-CHUNK-03`: **Structured Troubleshooting Entries** (`E090`) — Validates `- **Symptom:**`, `- **Cause:**`, and `- **Fix:**` triplets. `[IMPLEMENTED]`
+* `UC-CHUNK-04`: **FAQ Q&A Formatting & Multi-Format Answers** (`E091`) — Enforces `### Q: ...?` heading format and an explicit `**A:**` answer (inline text, block `**A:**` followed by bullet lists/paragraphs, comparison tables, or code block queries). `[IMPLEMENTED]`
 
 ---
 
@@ -136,4 +136,6 @@ Authoritative catalog of all Markdown structural, syntactic, and RAG chunking va
 * `UC-FIX-11`: **ATX Heading Space Enforcement** (`E024`) — Enforces whitespace after `#` (`##Heading` $\to$ `## Heading`). `[IMPLEMENTED]`
 * `UC-FIX-12`: **Heading Promotion** (`E021`) — Promotes top-level `###` to `##` in documents that skip H2 entirely (e.g. `Glossary.md`). `[IMPLEMENTED]`
 * `UC-FIX-13`: **Blank Line Padding Injection** (`E075` / `E042`) — Enforces blank line separation around headings, tables, and code fences. `[IMPLEMENTED]`
-* `UC-FIX-14`: **YAML Front-Matter Normalization** (`E012` / `E015`) — Normalizes string-to-list fields (e.g., `audience`), strips tabs, and deduplicates repeated keys. `[IMPLEMENTED]`
+* `UC-FIX-14`: **YAML Front-Matter Normalization** (`E010` / `E012` / `E015`) — Auto-inserts missing opening `---`, fixes missing colon spacing, normalizes string-to-list fields (e.g., `audience`), strips tabs, and deduplicates repeated keys. `[IMPLEMENTED]`
+* `UC-FIX-15`: **Missing FAQ Section Heading Injection** (`E091`) — Auto-inserts `## N. Frequently Asked Questions` when `### Q:` questions appear outside an FAQ section. `[IMPLEMENTED]`
+* `UC-FIX-16`: **Troubleshooting Bullet Formatting** (`E090`) — Automatically prepends `- ` bullets to unbulleted `**Symptom:**`, `**Cause:**`, and `**Fix:**` lines inside troubleshooting sections. `[IMPLEMENTED]`

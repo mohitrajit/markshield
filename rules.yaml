@@ -25,7 +25,7 @@ field_overrides:
   review_cycle_days: {min: 1}
   source_file:   {pattern: '^[^/\\\s]+\.md$'}        # this Markdown file's own name, not a URL
   references:    {min_items: 1,
-                  item_patterns: {url: '^https://\S+$'},
+                  item_patterns: {url: '^https?://\S+$'},
                   item_enums: {type: [pdf, video, doc, docx, xlsx, pptx, web, image, other]}}
   roles_required: {allow_empty: true}
   related_docs:  {allow_empty: true, item_pattern: '^[A-Z][A-Z0-9]*(-[A-Z0-9]+)*-\d{3,4}$'}
@@ -39,7 +39,7 @@ optional_keys: [ekg_config_version]
 # The template no longer has "Section type" lines. A section's type (which decides the
 # extra checks it gets) is now taken from its title. Case-insensitive regular expressions.
 section_types:
-  procedure:       ['step-by-step', 'procedure', 'how do i']
+  procedure:       ['step-by-step', '(?<!stored )procedure', 'how do i']
   troubleshooting: ['troubleshooting']
   faq:             ['frequently asked questions']
   diagrams:        ['flowcharts and diagrams']
@@ -78,7 +78,7 @@ limits:
   max_chunk_chars: 2500      # text under one heading; bigger = chunker splits it mid-thought
   max_line_chars: 2000
 
-fail_on_warnings: false      # true = warnings also send the file to failed/
+fail_on_warnings: false      # true = standalone verifier treats warnings as failures
 
 # Security validation rules
 security:

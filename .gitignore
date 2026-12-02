@@ -8,13 +8,9 @@
 __pycache__/
 *.py[cod]
 
-# Runtime working directories (keep inbox empty by default)
+# Runtime working directories
 reports/
 verified/
 failed/
-inbox/*.md
-inbox/*.png
-inbox/*.jpg
-inbox/*.jpeg
-inbox/*.svg
+inbox/
 

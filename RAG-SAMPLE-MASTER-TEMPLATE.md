@@ -5,13 +5,13 @@ source_file: "RAG-SAMPLE-MASTER-0001.md"
 # Allowed reference types: [pdf, video, doc, docx, xlsx, pptx, web, image, other]
 # If you have another file type, please contact the administrator of this document.
 references:
-  - name: "Connecting to a Database - Source Guide.pdf"
-    url: "https://example.sharepoint.com/:b:/s/Team/SOURCE_FILE_ID"
+  - name: "EKG_Configurator_User_Guide_R2025.08.pdf"
+    url: "http://192.168.68.202:8111/integration/2026/original_documents/EKG_Configurator_User_Guide_R2025.08.pdf"
     type: "pdf"
-  - name: "Add Table From Ref Model.pdf"
+  - name: "Add_Table_From_Ref_Model.pdf"
     url: "https://example.sharepoint.com/:b:/s/Team/SOURCE_FILE_ID_2"
     type: "pdf"
-  - name: "Connecting to a Database - Part 1"
+  - name: "Connecting_to_a_Database-Part-1"
     url: "https://www.youtube.com/watch?v=VIDEO_ID&list=PLAYLIST_ID&index=3"
     type: "video"
 platform: "Example Platform"
@@ -38,6 +38,14 @@ related_docs: ["RAG-SAMPLE-MASTER-0002", "RAG-SAMPLE-MASTER-0003"]
 > **Important:** All URLs, IDs, server names, and values in this file are placeholders. Replace `VIDEO_ID`, `PLAYLIST_ID`, `SOURCE_FILE_ID`, and the example.com links with real values before use.
 >
 > **Note:** In the front-matter `references` block, the `type` field only accepts: `pdf`, `video`, `doc`, `docx`, `xlsx`, `pptx`, `web`, `image`, `other`. If you have another file type, please contact the administrator of this document.
+>
+> **Naming Convention & Original File Links (Read Before Creating Files):**
+> 1. **Original / Source File Names (PDF, Word, PPT, Excel) — No Spaces:** Replace spaces with `_` or `-` (e.g., ✅ `EKG_Configurator_User_Guide_R2025.08.pdf`, ❌ `EKG Configurator User Guide.pdf`).
+> 2. **Markdown (`.md`) & `doc_id` Format (`^[A-Z][A-Z0-9]*(-[A-Z0-9]+)*-\d{4}$`):** Use **ALL UPPERCASE** letters/numbers separated by hyphens (`-`) with no spaces or `&`, and **always end with a 4-digit number** (e.g., ✅ `RAIN-09-INT-SQLSERVER-AV-0001`, ❌ `RAIN-O9-CFG-PLUGIN-01`). Your `.md` file name (`source_file`) must match `doc_id` (e.g., `RAIN-09-INT-SQLSERVER-AV-0001.md`).
+> 3. **Original File Links (`references` `url`):** Use your team and year path up to `original_documents/`, followed by the original file name (no spaces):
+>    - **Integration (2026):** `http://192.168.68.202:8111/integration/2026/original_documents/<original_file_name>` (e.g., `http://192.168.68.202:8111/integration/2026/original_documents/EKG_Configurator_User_Guide_R2025.08.pdf`)
+>    - **Configuration (2026):** `http://192.168.68.202:8111/configuration/2026/original_documents/<original_file_name>`
+>    - **For 2027:** Change `2026` to `2027` (e.g., `http://192.168.68.202:8111/configuration/2027/original_documents/<original_file_name>`).
 
 **Summary:** This tutorial shows beginners how to connect to a database server using a client tool. It covers choosing the server type, entering the server name, selecting an authentication method, and opening a query editor.
 
@@ -965,7 +973,7 @@ SELECT @@SERVERNAME AS ServerName,
 - Email: <support@example.com>
 - Reference-style link: [vendor guide][vendor-guide]
 - Image that is also a link: [![Video thumbnail](https://img.youtube.com/vi/VIDEO_ID/hqdefault.jpg)](https://www.youtube.com/watch?v=VIDEO_ID)
-- Page reference in a PDF: See page 12 of [Source Guide.pdf](https://example.sharepoint.com/:b:/s/Team/SOURCE_FILE_ID).
+- Page reference in a PDF: See page 12 of [EKG_Configurator_User_Guide_R2025.08.pdf](http://192.168.68.202:8111/integration/2026/original_documents/EKG_Configurator_User_Guide_R2025.08.pdf).
 
 [vendor-guide]: https://docs.example.com/connect "Vendor connection guide"
 

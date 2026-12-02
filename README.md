@@ -138,18 +138,25 @@ Every reported issue includes the exact source line number, severity (`ERROR` or
 | **E090 - E098** | Semantic Features | Troubleshooting triads (`Symptom`/`Cause`/`Fix`), FAQ syntax (`Q: ...?` / `A:`), Mermaid diagram syntax, diagram text descriptions (`E094`), callout labels (`E095`), and chapter index tables (`E098`). |
 | **E099** | Engine | Unhandled verifier parser exceptions. |
 
-*Errors fail a document and route it to `failed/`. Warnings highlight quality improvements and do not fail the document unless `fail_on_warnings: true` is configured in `rules.yaml`.*
+*The batch agent routes documents with advisory warnings to `verified/` and marks them **Needs Review** in orange. Documents without remaining issues show **Completed** in green. The standalone verifier can enforce warnings with `fail_on_warnings: true` in `rules.yaml`.*
 
 ---
 
 ## 5. Enterprise Reporting & Email Configuration
 
 ### Autonomous Self-Healing Engine (`fixer.py`)
-Before routing, MarkShield applies an autonomous, deterministic repair pass across 14 distinct error patterns (`UC-FIX-01` through `UC-FIX-14`):
-- **FAQ Auto-Healing**: Re-formats imperative code query headings (`### Retrieve ...` $\to$ `### Q: How do I retrieve ...?`), enforces `Q: ` / `?` structure, and automatically injects canonical lead-in lines (`**A:** The comparison is summarized in the table below:` or `**A:** Use the following query:`) for table and code answers.
+Before routing, MarkShield applies an autonomous, deterministic repair pass across 16 distinct error patterns (`UC-FIX-01` through `UC-FIX-16`):
+- **YAML Front-Matter Healing**: Auto-inserts missing opening `---` on line 1 (`E010`), fixes missing colon spacing (`audience:[...]`), converts string values to YAML lists, strips tabs, and deduplicates repeated keys.
+- **FAQ & Troubleshooting Auto-Healing**: Injects missing `## N. Frequently Asked Questions` headings before stray `### Q:` blocks (`E091`), normalizes `### Q1:` $\to$ `### Q:`, re-formats imperative code query headings, injects `**A:**` lead-in lines for tables/code, and auto-prepends `- ` bullets to `**Symptom:**`, `**Cause:**`, and `**Fix:**` (`E090`).
 - **Legacy Section Pruning**: Removes deprecated sections (`## Key takeaways`) per `rules.yaml` (`E068`). Note: `## Version History` is preserved for historical reference per user requirement.
-- **Step Heading & Video Link Healing**: Auto-normalizes step headings with double-space separators (`Step 2  Title` $\to$ `Step 2 - Title`) and video timestamp links missing hyphens or `&t=` tags.
+- **Step Heading & Video Link Healing**: Auto-normalizes step headings (`Step N — Title` / `Step 2  Title` $\to$ `Step N - Title`) and video timestamp links missing hyphens or `&t=` tags.
 - **Formatting Normalization**: Injects missing blank lines around headings, code fences, and tables; adds language tags (`text`) to untagged fences; strips UTF-8 BOMs; and auto-quotes special YAML strings.
+
+### Flexible Procedure, Sub-Numbering & URL Rules
+- **Procedures (`E080` / `E081`)**: Accepts both `### Step N - Title` and numbered `### N. Title` headings; missing `**Goal:**` / `**Expected result:**` emit non-blocking `WARNING`s; excludes SQL `Stored Procedure` reference sections via negative lookbehind in `rules.yaml`.
+- **Sub-Numbering (`E026`)**: Supports `#### 1.1` / `#### 1.2` sub-headings directly under `### 1. Title` or `### Step 1 - Title`.
+- **Multi-Line FAQ Answers (`E091`)**: Supports both inline `**A:** text` and `**A:**` followed by bullet lists/paragraphs.
+- **References & Actionable Reports**: Supports both `http://` and `https://` URLs in `references.url` (`rules.yaml`), and provides plain-English, value-specific fix instructions in Excel/HTML/text reports (`E013`, `E016`, `E023`).
 
 ### Security Threat Detection & Isolated Alerts (E078 & E079)
 - **Prompt Injection & Jailbreak Defense (`E078`)**: Detects and halts instruction overrides, DAN personas, system prompt leakage attacks, and special LLM delimiter tokens (`<|im_start|>`, `[INST]`, `<<SYS>>`).
@@ -164,7 +171,7 @@ Every batch run generates a formatted `.xlsx` workbook in `reports/` and attache
 ### Clean HTML Email Dashboard & Selective Zip Archive
 - **Lightweight Email Body**: Displays executive metrics cards, summary tables, isolated security alert callouts, and clear status callouts without cluttering email clients.
 - **Selective Zip Archive Packaging**: When `ATTACH_MD_FILES=true`, archives are generated selectively: clean batches with 0 errors attach only the `.xlsx` report. Only documents requiring author updates or containing auto-repairs are packaged into `Markdown_Files_<timestamp>.zip`.
-- **Agent Fix Lifecycle & Author Review**: Documents requiring agent repairs are quarantined to `failed/` and packaged in the zip archive for author review. Upon review and re-submission, files pass 100% cleanly without triggering repeat auto-repairs.
+- **Agent Fix Lifecycle & Author Review**: Documents with only safe warning repairs can go to `verified/` after revalidation. These repairs cover final newlines, heading and top-level code-fence spacing, leading tabs in Markdown, and standalone unordered list markers. Errors and other repairs go to `failed/` for review. Remaining warnings appear in the report for the author.
 
 ### Enterprise Email Architecture: Modern Microsoft Graph API & Legacy SMTP
 

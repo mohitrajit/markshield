@@ -24,10 +24,11 @@ from urllib.parse import unquote, urlsplit
 
 import yaml
 
-from fixer import fix_markdown
+from fixer import WARNING_REPAIR_RULES, fix_markdown
 from verifier import Verifier, load_rules, to_text, verify_file
 
 BASE = Path(__file__).resolve().parent
+WARNING_FIXED_STATUS = "Warning fixed (Agent)"
 
 
 def load_dotenv(env_path=None):
@@ -300,7 +301,7 @@ def generate_excel_report(results, report_dir, processed_at=None):
             user_cnt = r.get("errors", 0)
             warn_cnt = r.get("warnings", 0)
             total_cnt = r.get("total_detected", fixed_cnt + user_cnt + warn_cnt)
-            status_str = "PASSED" if r["passed"] else "FAILED"
+            status_str, _, _ = _notification_status([r])
 
             ws_summary.append([
                 r["file"],
@@ -331,7 +332,10 @@ def generate_excel_report(results, report_dir, processed_at=None):
             # Final Status cell
             status_cell = ws_summary.cell(row=cur_row, column=3)
             status_cell.alignment = Alignment(horizontal="center", vertical="center")
-            if r["passed"]:
+            if r["passed"] and warn_cnt:
+                status_cell.fill = warn_fill
+                status_cell.font = warn_font
+            elif r["passed"]:
                 status_cell.fill = passed_fill
                 status_cell.font = passed_font
             else:
@@ -413,7 +417,7 @@ def generate_excel_report(results, report_dir, processed_at=None):
                     code_cell.alignment = Alignment(horizontal="center", vertical="center")
 
                     st = item.get("status", "")
-                    if st == "AGENT FIXED":
+                    if st in ("AGENT FIXED", WARNING_FIXED_STATUS):
                         status_cell.fill = passed_fill
                         status_cell.font = passed_font
                         sev_cell.fill = passed_fill
@@ -489,6 +493,14 @@ def generate_excel_report(results, report_dir, processed_at=None):
         return csv_path
 
 
+def _notification_status(results):
+    if any(not r["passed"] for r in results):
+        return "Action Required", "#cf222e", "#f8d7da"
+    if any(r.get("warnings", 0) for r in results):
+        return "Needs Review", "#9a4700", "#fff1df"
+    return "Completed", "#1a7f37", "#d4edda"
+
+
 def render_html(results, excel_filename=None, processed_at=None, attached_md_files=None, zip_filename=None):
     """Render an HTML email body with metric cards, summary table, and attachment links."""
     p = sum(r["passed"] for r in results)
@@ -497,8 +509,7 @@ def render_html(results, excel_filename=None, processed_at=None, attached_md_fil
     total_fixed = sum(r.get("fixed_count", 0) for r in results)
     total_user_fix = sum(r.get("errors", 0) for r in results)
 
-    accent = "#1a7f37" if all_passed else "#cf222e"
-    status_label = "PASSED" if all_passed else "ACTION REQUIRED"
+    status_label, accent, status_bg = _notification_status(results)
     display_time = processed_at or datetime.now().strftime("%Y-%m-%d %H:%M:%S")
 
     rows = [
@@ -509,6 +520,35 @@ def render_html(results, excel_filename=None, processed_at=None, attached_md_fil
         "</div>",
         "<div style='border:1px solid #d0d7de;border-top:none;padding:22px 24px;border-radius:0 0 6px 6px;background:#fafbfc;'>",
     ]
+
+    # Top User Notice Banner (Passed vs Failed)
+    if status_label == "Needs Review":
+        rows.append(
+            f"<div style='background:{status_bg};border-left:5px solid {accent};padding:14px 18px;margin-bottom:20px;color:{accent};'>"
+            "<strong>Needs Review</strong><br>Documents with warnings are ready for RAG ingestion. "
+            "See the Excel report for the items to review.</div>"
+        )
+    elif all_passed:
+        rows.append(
+            "<div style='background:#dafbe1;border:1px solid #1a7f37;border-left:5px solid #1a7f37;border-radius:6px;padding:14px 18px;margin-bottom:20px;color:#116329;'>"
+            "<div style='font-size:15px;font-weight:700;margin-bottom:4px;'>&#127881; Congratulations!</div>"
+            "<div style='font-size:13px;line-height:1.5;'>All documents in this batch passed every validation check with zero errors and are ready for RAG ingestion. No further action is required.</div>"
+            "</div>"
+        )
+    else:
+        rows.append(
+            "<div style='background:#fff8c5;border:1px solid #d4a72c;border-left:5px solid #cf222e;border-radius:6px;padding:15px 18px;margin-bottom:20px;color:#24292f;'>"
+            "<div style='font-size:15px;font-weight:700;color:#cf222e;margin-bottom:6px;'>Oops! Some documents need your attention</div>"
+            "<ol style='margin:6px 0 0 18px;padding:0;font-size:13px;line-height:1.6;'>"
+            "<li><b>Check the exact errors in the attached Excel report</b> (<code>.xlsx</code>) &mdash; open each document's tab to see the line number and exact fix needed.</li>"
+            + (
+                "<li>Use the Markdown copies in the attached ZIP to make your changes. These copies include agent repairs.</li>"
+                "<li>Sync your source Markdown files with the edited copies.</li>"
+                if zip_filename else ""
+            ) +
+            "</ol>"
+            "</div>"
+        )
 
     # Metric Cards
     rows.append("<div style='display:flex;gap:12px;margin-bottom:22px;flex-wrap:wrap;'>")
@@ -613,9 +653,7 @@ def render_html(results, excel_filename=None, processed_at=None, attached_md_fil
         orig_bg = "#d4edda" if raw_passed else "#f8d7da"
         orig_text = html.escape(r.get("raw_status_str", "UNKNOWN"))
 
-        res_color = "#1a7f37" if r["passed"] else "#cf222e"
-        res_bg = "#d4edda" if r["passed"] else "#f8d7da"
-        res_text = "PASSED" if r["passed"] else "FAILED"
+        res_text, res_color, res_bg = _notification_status([r])
         fixed_cnt = r.get("fixed_count", 0)
         user_cnt = r.get("errors", 0)
         warn_cnt = r.get("warnings", 0)
@@ -642,7 +680,7 @@ def render_html(results, excel_filename=None, processed_at=None, attached_md_fil
         rows.append(
             f"<div style='background:#eef6fc;border-left:4px solid #0969da;padding:12px 16px;margin:20px 0 10px 0;border-radius:3px;'>"
             f"<strong>&#128206; Excel Workbook Attached:</strong> <code style='background:#ffffff;padding:2px 6px;border-radius:3px;'>{html.escape(excel_filename)}</code><br>"
-            f"<span style='font-size:13px;color:#57606a;'>Contains the <b>Summary</b> tab plus a <b>dedicated sheet tab for each document</b> detailing categorized issues (<code>AGENT FIXED</code> vs <code>USER FIX REQUIRED</code>), line numbers, rule codes, RAG impacts, and resolutions.</span>"
+            f"<span style='font-size:13px;color:#57606a;'>Contains the <b>Summary</b> tab and a <b>sheet for each document</b> with repairs, remaining issues, and line numbers. Warning repairs are labeled <code>{WARNING_FIXED_STATUS}</code>.</span>"
             f"</div>"
         )
 
@@ -813,7 +851,7 @@ def send_email(results, attachment_path=None, processed_at=None, attach_md=True,
         return
 
     all_passed = all(r["passed"] for r in results)
-    status_label = "PASSED" if all_passed else "ACTION REQUIRED"
+    status_label, _, _ = _notification_status(results)
     display_time = processed_at or datetime.now().strftime("%Y-%m-%d %H:%M:%S")
     total_fixed = sum(r.get("fixed_count", 0) for r in results)
     total_user_fix = sum(r.get("errors", 0) for r in results)
@@ -821,7 +859,7 @@ def send_email(results, attachment_path=None, processed_at=None, attach_md=True,
     if len(results) == 1:
         r0 = results[0]
         if r0["passed"]:
-            subject = f"[MarkShield] PASSED: {r0['file']}"
+            subject = f"[MarkShield] {status_label}: {r0['file']}"
         else:
             if r0.get("errors", 0) > 0 and total_fixed > 0:
                 subject = f"[MarkShield] ACTION REQUIRED: {r0['file']} ({r0['errors']} errors need user update, {total_fixed} auto-fixed)"
@@ -832,7 +870,7 @@ def send_email(results, attachment_path=None, processed_at=None, attach_md=True,
     else:
         p = sum(r["passed"] for r in results)
         if all_passed:
-            subject = f"[MarkShield] PASSED: {p}/{len(results)} ready for RAG"
+            subject = f"[MarkShield] {status_label}: {p}/{len(results)} ready for RAG"
         else:
             if total_user_fix > 0:
                 subject = f"[MarkShield] ACTION REQUIRED: {p}/{len(results)} clean passed ({total_fixed} auto-fixed, {total_user_fix} need user update)"
@@ -860,7 +898,29 @@ def send_email(results, attachment_path=None, processed_at=None, attach_md=True,
     bcc = os.getenv("MAIL_BCC")
     bcc_recipients = [x.strip() for x in re.split(r"[,;]", bcc) if x.strip()] if bcc else []
 
-    text_lines = [
+    if status_label == "Needs Review":
+        notice_lines = [
+            "Documents with warnings are ready for RAG ingestion. See the Excel report for the items to review.",
+            ""
+        ]
+    elif all_passed:
+        notice_lines = [
+            "Congratulations! All documents in this batch passed validation with zero errors and are ready for RAG ingestion.",
+            ""
+        ]
+    else:
+        notice_lines = [
+            "Oops! Some documents need your attention:",
+            "  1. Open the attached Excel report (.xlsx) to see the exact errors and fix instructions per document.",
+        ]
+        if zip_name:
+            notice_lines.extend([
+                "  2. Use the Markdown copies in the attached ZIP to make your changes. These copies include agent repairs.",
+                "  3. Sync your source Markdown files with the edited copies.",
+            ])
+        notice_lines.append("")
+
+    text_lines = notice_lines + [
         f"MarkShield RAG Quality Gate Report: {status_label}",
         f"Processed at: {display_time}",
         f"Files processed: {len(results)} | Passed: {sum(r['passed'] for r in results)} | Failed: {sum(not r['passed'] for r in results)}",
@@ -886,7 +946,9 @@ def send_email(results, attachment_path=None, processed_at=None, attach_md=True,
         user_cnt = r.get("errors", 0)
         warn_cnt = r.get("warnings", 0)
         if r["passed"]:
-            res_str = "PASSED (Clean)"
+            res_str, _, _ = _notification_status([r])
+            if warn_cnt:
+                res_str += f" ({warn_cnt} warnings)"
         elif user_cnt > 0:
             res_str = f"FAILED ({user_cnt} errors need user update, {fixed_cnt} auto-fixed, {warn_cnt} warnings)"
         else:
@@ -1024,29 +1086,31 @@ def run_batch(cfg, inbox=None, verified=None, failed=None, reports=None, settle=
             v_raw = Verifier(cfg, f.parent)
             raw_issues = v_raw.run(raw_text)
             raw_errors = [i for i in raw_issues if i.severity == "error"]
-            raw_passed = (len(raw_errors) == 0)
             raw_codes = sorted(list({i.code for i in raw_errors}))
         except Exception:
-            raw_passed = False
             raw_errors = [1]
             raw_codes = ["E001"]
 
-        if raw_passed:
-            raw_status_str = "PASSED (Clean)"
-        else:
-            codes_str = ", ".join(raw_codes[:4]) + ("..." if len(raw_codes) > 4 else "")
-            raw_status_str = f"FAILED ({len(raw_errors)} errors)"
-
         # 2. Autonomous Auto-Fixer: Heal mechanical formatting flaws
         fixed_text, fixes = fix_markdown(raw_text, f.name)
+        save_error = None
         if fixed_text != raw_text:
             try:
                 f.write_text(fixed_text, encoding="utf-8", newline="\n")
             except OSError as e:
-                print(f"Warning: Could not save auto-fixes to {f}: {e}")
+                save_error = e
+                fixes = []
 
         # 3. Verify the fixed file with Verifier
         r = verify_file(f, cfg)
+        if save_error is not None:
+            r["errors"] += 1
+            r["issues"].append({
+                "line": 1, "severity": "error", "code": "E002",
+                "message": f"Could not save auto-fixes: {save_error}",
+                "impact": "The repaired document could not be saved.",
+                "fix": "Resolve the file permissions and retry.",
+            })
 
         # 4. Separate fixes, errors, and warnings for clear reporting
         fixed_issues = []
@@ -1056,7 +1120,7 @@ def run_batch(cfg, inbox=None, verified=None, failed=None, reports=None, settle=
             fixed_repr = repr(fix.fixed) if len(fix.fixed) < 60 else repr(fix.fixed[:57] + "...")
             fixed_issues.append({
                 "line": fix.line,
-                "status": "AGENT FIXED",
+                "status": WARNING_FIXED_STATUS if fix.rule in WARNING_REPAIR_RULES else "AGENT FIXED",
                 "severity": "FIXED",
                 "code": fix.code,
                 "message": f"{fix.description} (Original: {orig_repr})",
@@ -1082,7 +1146,7 @@ def run_batch(cfg, inbox=None, verified=None, failed=None, reports=None, settle=
         def _sort_key(item):
             line = item.get("line", 1)
             try:
-                return (int(line), 0 if item.get("status") == "AGENT FIXED" else 1)
+                return (int(line), 0 if item.get("severity") == "FIXED" else 1)
             except (ValueError, TypeError):
                 return (999999, 1)
 
@@ -1093,17 +1157,22 @@ def run_batch(cfg, inbox=None, verified=None, failed=None, reports=None, settle=
         r["total_detected"] = len(fixes) + r["errors"] + r["warnings"]
         r["combined_issues"] = combined_issues
 
-        # Consider file PASSED only if it has 0 user errors AND 0 agent auto-fixes.
-        # If any agent fixes were applied, consider it FAILED (needs user review).
-        r["passed"] = (r.get("errors", 0) == 0 and len(fixes) == 0)
+        # Warning repairs can pass automatically when the original had no errors.
+        repairs_need_review = bool(fixes) and (
+            bool(raw_errors) or any(fix.rule not in WARNING_REPAIR_RULES for fix in fixes)
+        )
+        r["passed"] = r["errors"] == 0 and not repairs_need_review
 
-        # Pre-fix status: clean only if 0 raw errors and 0 auto-fixes
+        # Report the original issues independently of the routing decision.
         if len(raw_errors) > 0:
             raw_passed = False
             raw_status_str = f"FAILED ({len(raw_errors)} errors)"
-        elif len(fixes) > 0:
+        elif repairs_need_review:
             raw_passed = False
             raw_status_str = f"FAILED ({len(fixes)} auto-fixed)"
+        elif any(issue.severity == "warning" for issue in raw_issues):
+            raw_passed = True
+            raw_status_str = "PASSED (Warnings)"
         else:
             raw_passed = True
             raw_status_str = "PASSED (Clean)"
@@ -1211,7 +1280,7 @@ def run_batch(cfg, inbox=None, verified=None, failed=None, reports=None, settle=
         elif not attach_md:
             zip_desc = " (MD files attachment disabled)."
         else:
-            zip_desc = " (All files passed clean - no zip attachment required)."
+            zip_desc = " (No Markdown ZIP attachment required)."
         print(f"Email sent successfully with Excel report ({excel_path.name})" + zip_desc)
     except Exception as e:
         print(f"Email failed: {e}")

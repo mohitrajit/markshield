@@ -8,10 +8,17 @@ import json
 import re
 import sys
 from dataclasses import asdict, dataclass
+from io import StringIO
 from pathlib import Path
 from urllib.parse import unquote, urlsplit
 
 import yaml
+
+
+def split_markdown_lines(text, keepends=False):
+    """Split on Markdown line endings and preserve other control characters."""
+    lines = StringIO(text, newline=None).readlines()
+    return lines if keepends else [line.removesuffix("\n") for line in lines]
 
 # code -> (what goes wrong if uploaded, how to fix)
 CATALOG = {
@@ -339,19 +346,21 @@ class Verifier:
         self.today = today or dt.date.today()
         self.issues, self._seen = [], set()
 
-    def add(self, idx, code, sev, msg):
+    def add(self, idx, code, sev, msg, impact=None, fix=None):
         key = (idx, code, msg)
         if key in self._seen:
             return
         self._seen.add(key)
-        impact, fix = CATALOG[code]
+        cat_impact, cat_fix = CATALOG.get(code, ("Issue detected.", "Fix the value to match the template."))
+        impact = impact or cat_impact
+        fix = fix or cat_fix
         self.issues.append(Issue(idx + 1, code, sev, msg, impact, fix))
 
-    def err(self, idx, code, msg):
-        self.add(idx, code, "error", msg)
+    def err(self, idx, code, msg, impact=None, fix=None):
+        self.add(idx, code, "error", msg, impact, fix)
 
-    def warn(self, idx, code, msg):
-        self.add(idx, code, "warning", msg)
+    def warn(self, idx, code, msg, impact=None, fix=None):
+        self.add(idx, code, "warning", msg, impact, fix)
 
     def m(self, key):
         v = self.meta.get(key, "")
@@ -366,9 +375,9 @@ class Verifier:
         if text.startswith("\ufeff"):
             self.err(0, "E001", "File starts with a BOM; front matter will not be detected.")
             text = text.lstrip("\ufeff")
+        self.lines = split_markdown_lines(text)
         if not text.endswith("\n"):
-            self.warn(max(len(text.splitlines()) - 1, 0), "E077", "File does not end with a newline.")
-        self.lines = text.splitlines()
+            self.warn(max(len(self.lines) - 1, 0), "E077", "File does not end with a newline.")
         self.front_matter()
         start = (self.fm_end + 1) if self.fm_end is not None else 0
         self.start = start
@@ -447,9 +456,41 @@ class Verifier:
                 continue
             if t == "str":
                 if spec.get("pattern") and not re.fullmatch(spec["pattern"], v):
-                    self.err(ln, "E013", f"'{key}' = '{v}' does not match {spec['pattern']}")
+                    custom_fix = None
+                    if key == "doc_id":
+                        m_end = re.search(r"-(\d+)$", v)
+                        if m_end and len(m_end.group(1)) != 4:
+                            digits = m_end.group(1)
+                            padded = digits.zfill(4)
+                            suggested = v[:m_end.start(1)] + padded
+                            msg = f"'{key}' = '{v}' does not match format: must end with exactly 4 digits (e.g. '-0001'). Found {len(digits)} digits ('-{digits}')."
+                            custom_fix = f"Change '{v}' to '{suggested}' (pad to 4 digits)."
+                        elif not re.search(r"-\d+$", v):
+                            msg = f"'{key}' = '{v}' does not match format: missing 4-digit number at the end."
+                            custom_fix = f"Add a 4-digit number at the end (e.g. '{v.upper()}-0001')."
+                        elif re.search(r"[a-z]", v):
+                            msg = f"'{key}' = '{v}' contains lowercase letters; must be uppercase."
+                            custom_fix = f"Convert to uppercase: change '{v}' to '{v.upper()}'."
+                        else:
+                            msg = f"'{key}' = '{v}' does not match {spec['pattern']}"
+                            custom_fix = "Use format 'PREFIX-SUBPREFIX-0001' (uppercase with 4-digit suffix)."
+                    elif key == "source_file":
+                        if " " in v:
+                            clean_fn = v.replace(" ", "_")
+                            msg = f"'{key}' = '{v}' cannot contain spaces."
+                            custom_fix = f"Rename file to remove spaces: use '{clean_fn}'."
+                        elif not v.endswith(".md"):
+                            msg = f"'{key}' = '{v}' must have a '.md' extension."
+                            custom_fix = f"Add '.md' extension to filename (e.g. '{v}.md')."
+                        else:
+                            msg = f"'{key}' = '{v}' does not match {spec['pattern']}"
+                            custom_fix = "Ensure filename has no spaces or path separators and ends in .md."
+                    else:
+                        msg = f"'{key}' = '{v}' does not match {spec['pattern']}"
+                    self.err(ln, "E013", msg, fix=custom_fix)
                 if spec.get("enum") and v not in spec["enum"]:
-                    self.err(ln, "E013", f"'{key}' = '{v}' must be one of {spec['enum']}")
+                    self.err(ln, "E013", f"'{key}' = '{v}' must be one of {spec['enum']}",
+                             fix=f"Change '{v}' to one of the allowed values: {spec['enum']}")
             if t == "int" and spec.get("min") is not None and v < spec["min"]:
                 self.err(ln, "E013", f"'{key}' must be >= {spec['min']}.")
             if t == "list":
@@ -475,7 +516,12 @@ class Verifier:
                     for k_, allowed in (spec.get("item_enums") or {}).items():
                         val = item.get(k_)
                         if isinstance(val, str) and val.strip() and val not in allowed:
-                            self.err(ln, "E013", f"'{key}' entry {n_}: {k_} '{val}' must be one of {allowed}")
+                            if k_ == "type" and val.lower() in allowed:
+                                self.err(ln, "E013", f"'{key}' entry {n_}: {k_} '{val}' must be lowercase '{val.lower()}'.",
+                                         fix=f"Change '{val}' to lowercase '{val.lower()}'. Allowed: {allowed}")
+                            else:
+                                self.err(ln, "E013", f"'{key}' entry {n_}: {k_} '{val}' must be one of {allowed}",
+                                         fix=f"Use one of the allowed values: {allowed}")
         # review overdue
         d, n = _isodate(str(self.m("last_reviewed"))), self.meta.get("review_cycle_days")
         if d and isinstance(n, int) and d + dt.timedelta(days=n) < self.today:
@@ -505,9 +551,11 @@ class Verifier:
             self.err(first_body if first_body is not None else 0, "E022",
                      "The first thing after the front matter must be the '# Title' (H1).")
         for lvl, t, i in h1[1:]:
-            self.err(i, "E023", f"Extra H1 '{t}'. Only one H1 is allowed.")
+            self.err(i, "E023", f"Extra H1 '{t}'. Only one H1 is allowed.",
+                     fix=f"Demote to H2: change '# {t}' to '## {t}' (sections must use '##').")
         if h1 and self.meta.get("title") and h1[0][1] != self.meta["title"]:
-            self.err(h1[0][2], "E016", f"H1 '{h1[0][1]}' differs from front-matter title '{self.meta['title']}'.")
+            self.err(h1[0][2], "E016", f"H1 '{h1[0][1]}' differs from front-matter title '{self.meta['title']}'.",
+                     fix=f"Make front-matter title and H1 identical: change one to match the other.")
         prev, seen = 0, {}
         for lvl, t, i in self.headings:
             if not t:
@@ -523,7 +571,7 @@ class Verifier:
                 self.warn(i, "E075", "No blank line before this heading.")
             if i + 1 < len(self.lines) and self.lines[i + 1].strip():
                 self.warn(i, "E075", "No blank line after this heading.")
-        # sub-numbering 2.1 / 11.1.1
+        # sub-numbering 2.1 / 11.1.1 (also supports ### 1. Title -> #### 1.1 Title and ### Step 1 - Title -> #### 1.1 Title)
         stack, last = {}, {}
         for lvl, t, i in self.headings:
             m = re.match(r"^(\d+(?:\.\d+)+)\s", t + " ")
@@ -536,7 +584,7 @@ class Verifier:
             if m:
                 parts = m.group(1).split(".")
                 parent = stack.get(lvl - 1)
-                if len(parts) != lvl - 1 or (parent and ".".join(parts[:-1]) != parent):
+                if parent is None or ".".join(parts[:-1]) != parent:
                     self.err(i, "E026", f"Number '{m.group(1)}' does not fit under parent '{parent}'.")
                 else:
                     pk = ".".join(parts[:-1])
@@ -546,7 +594,8 @@ class Verifier:
                     last[pk] = int(parts[-1])
                 stack[lvl] = m.group(1)
             else:
-                stack[lvl] = None
+                m_single = re.match(r"^(?:Step\s+)?(\d+)(?:\.|\s+-)\s", t, re.IGNORECASE)
+                stack[lvl] = m_single.group(1) if m_single else None
             for k in [k for k in stack if k > lvl]:
                 del stack[k]
 
@@ -747,23 +796,29 @@ class Verifier:
         labels = {k.lower() for k in self.sec_labels(sec)}
         for need in self.cfg.get("procedure_required_labels", []):
             if need.lower() not in labels:
-                self.err(sec["idx"], "E080", f"Procedure '{sec['title']}' lacks '**{need}:**'.")
+                self.warn(sec["idx"], "E080", f"Procedure '{sec['title']}' lacks '**{need}:**'.")
         for group in self.cfg.get("procedure_one_of_labels", []):
             if not any(g.lower() in labels for g in group):
-                self.err(sec["idx"], "E080", f"Procedure '{sec['title']}' needs one of: {', '.join('**' + g + ':**' for g in group)}.")
-        steps = [(l, t, i) for l, t, i in self.headings if sec["idx"] < i < sec["end"] and t.startswith("Step")]
+                self.warn(sec["idx"], "E080", f"Procedure '{sec['title']}' needs one of: {', '.join('**' + g + ':**' for g in group)}.")
+        step_pat = re.compile(r"^(?:Step\s+)?(\d+)(?!\.\d)\s*(?:[-.:]|\s[–—]\s*)\s*(\S.*)$", re.IGNORECASE)
+        steps = []
+        for l, t, i in self.headings:
+            if sec["idx"] < i < sec["end"] and l == 3:
+                if step_pat.match(t) or t.startswith("Step"):
+                    steps.append((l, t, i))
         has_list = any(re.match(r"^\s*\d+\.\s", self.clean[i]) for i in range(sec["idx"], sec["end"]))
         if not steps and not has_list:
             self.err(sec["idx"], "E080", f"Procedure '{sec['title']}' has no steps (### Step N - ... or a numbered list).")
         exp = 1
         for l, t, i in steps:
-            m = re.match(r"^Step (\d+) - \S.*$", t)
+            m = step_pat.match(t)
             if not m:
-                self.err(i, "E081", f"Step heading must be 'Step N - Title' (found '{t}').")
+                self.err(i, "E081", f"Step heading must be 'Step N - Title' or 'N. Title' (found '{t}').")
                 continue
-            if int(m.group(1)) != exp:
-                self.err(i, "E081", f"Expected 'Step {exp}', found 'Step {m.group(1)}'.")
-            exp = int(m.group(1)) + 1
+            step_num = int(m.group(1))
+            if step_num != exp:
+                self.err(i, "E081", f"Expected 'Step {exp}', found 'Step {step_num}'.")
+            exp = step_num + 1
         self._steps = getattr(self, "_steps", []) + [(sec, steps)]
 
     def sources(self, sec):
@@ -807,7 +862,13 @@ class Verifier:
             nxt = hs[k + 1][2] if k + 1 < len(hs) else sec["end"]
             if not t.startswith("Q: ") or not t.rstrip().endswith("?"):
                 self.err(i, "E091", f"FAQ heading must be 'Q: question?' (found '{t}').")
-            if not any(ln.startswith("**A:**") and len(ln) > 8 for ln in self.lines[i + 1:nxt]):
+            body = self.lines[i + 1:nxt]
+            has_inline_ans = any(ln.startswith("**A:**") and len(ln.strip()) > 8 for ln in body)
+            has_block_ans = any(
+                ln.strip() == "**A:**" and any(b.strip() for b in body[idx + 1:])
+                for idx, ln in enumerate(body)
+            )
+            if not has_inline_ans and not has_block_ans:
                 self.err(i, "E091", "FAQ entry has no '**A:** answer' line.")
 
     def related(self, sec):
@@ -1107,8 +1168,9 @@ class Verifier:
             if not tb:
                 self.err(sec["idx"], "E097", "Version History has no table.")
             else:
-                if [h.lower() for h in tb["header"]] != ["version", "date", "author", "change summary"]:
-                    self.err(tb["start"], "E097", "Header must be: Version | Date | Author | Change Summary.")
+                hdr = [h.lower() for h in tb["header"]]
+                if hdr[:3] != ["version", "date", "author"] or len(hdr) != 4 or hdr[3] not in ("change summary", "summary"):
+                    self.err(tb["start"], "E097", "Header must be: Version | Date | Author | Change Summary (or Summary).")
                 last, lastd = (0, 0), None
                 for i, c in tb["rows"]:
                     if len(c) != 4:
